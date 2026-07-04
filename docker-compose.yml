@@ -1,0 +1,173 @@
+# =============================================================================
+# DOCKER COMPOSE - Production Configuration
+# =============================================================================
+
+version: '3.9'
+
+# =============================================================================
+# NETWORKS
+# Why custom network:
+#   - Service isolation: Only services on the same network can communicate
+#   - DNS resolution: Services communicate by service name (e.g., postgres:5432)
+#   - Security: Backend network hidden from external access
+# =============================================================================
+networks:
+  frontend-network:
+    driver: bridge
+    # Public-facing: nginx ↔ backend
+  backend-network:
+    driver: bridge
+    # Private: backend ↔ postgres, backend ↔ redis
+
+# =============================================================================
+# VOLUMES
+# Why named volumes over bind mounts in production:
+#   - Managed by Docker daemon, not host filesystem
+#   - Better performance on non-Linux hosts
+#   - Easier backup and migration
+# =============================================================================
+volumes:
+  postgres-data:
+    driver: local
+  uploads-data:
+    driver: local
+  logs-data:
+    driver: local
+
+services:
+
+  # ===========================================================================
+  # POSTGRESQL WITH PGVECTOR
+  # Using pgvector/pgvector image which has the extension pre-installed.
+  # This avoids manual extension compilation.
+  # ===========================================================================
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: knowledge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-knowledge_assistant_db}
+      POSTGRES_USER: ${DB_USERNAME:-knowledge_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-knowledge_pass}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
+      # UTF-8 encoding: Required for multilingual document support
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      # Init scripts run once on first container creation
+      - ./docker/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-knowledge_user} -d ${DB_NAME:-knowledge_assistant_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      # start_period: Give PostgreSQL 30s to initialize before health checks begin
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+        reservations:
+          memory: 512M
+
+  # ===========================================================================
+  # SPRING BOOT BACKEND
+  # ===========================================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        JAVA_VERSION: 21
+    container_name: knowledge-backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-knowledge_assistant_db}
+      DB_USERNAME: ${DB_USERNAME:-knowledge_user}
+      DB_PASSWORD: ${DB_PASSWORD:-knowledge_pass}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      UPLOAD_DIR: /app/uploads
+      SERVER_PORT: 8080
+      # JVM tuning for containers
+      JAVA_OPTS: >-
+        -XX:+UseContainerSupport
+        -XX:MaxRAMPercentage=75.0
+        -XX:+UseG1GC
+        -XX:+ExitOnOutOfMemoryError
+        -Djava.security.egd=file:/dev/./urandom
+    volumes:
+      - uploads-data:/app/uploads
+      - logs-data:/app/logs
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    networks:
+      - frontend-network
+      - backend-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+        # Wait for PostgreSQL to be healthy before starting backend
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/api/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+        reservations:
+          memory: 1G
+
+  # ===========================================================================
+  # REACT FRONTEND (Placeholder for Sprint N)
+  # ===========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: knowledge-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    networks:
+      - frontend-network
+    depends_on:
+      - backend
+    profiles:
+      - frontend
+      # Only starts when --profile frontend is specified
+      # Allows backend-only development without frontend
+
+  # ===========================================================================
+  # PGADMIN - Database Management UI (Development/Admin only)
+  # ===========================================================================
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: knowledge-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@enterprise.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin123}
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "5050:80"
+    networks:
+      - backend-network
+    depends_on:
+      - postgres
+    profiles:
+      - admin
+      # Only starts when --profile admin is specified

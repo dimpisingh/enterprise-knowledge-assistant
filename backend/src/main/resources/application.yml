@@ -1,0 +1,297 @@
+# =============================================================================
+# APPLICATION BASE CONFIGURATION
+# Enterprise Knowledge Assistant
+#
+# Design: Profile-based configuration strategy
+# - application.yml: Shared defaults for ALL environments
+# - application-dev.yml: Development overrides
+# - application-prod.yml: Production overrides (secrets via env vars)
+# - application-test.yml: Test-specific overrides
+# =============================================================================
+
+spring:
+  application:
+    name: enterprise-knowledge-assistant
+    version: 1.0.0
+
+  # ===========================================================================
+  # PROFILE CONFIGURATION
+  # Default profile is 'dev'. Production deployments must explicitly set:
+  # SPRING_PROFILES_ACTIVE=prod
+  # ===========================================================================
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+  # ===========================================================================
+  # DATABASE - JPA/HIBERNATE
+  # Why open-in-view=false:
+  #   The "Open Session in View" anti-pattern keeps the database connection open
+  #   for the entire HTTP request lifecycle, including view rendering.
+  #   This causes connection pool exhaustion under load.
+  #   Always disable in production REST APIs.
+  # ===========================================================================
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+      # 'validate': Hibernate validates schema against entities but makes NO changes.
+      # Flyway owns schema creation/migration. Never use 'create' or 'update' in production.
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: false
+        use_sql_comments: false
+        jdbc:
+          batch_size: 50
+          # Batch inserts for bulk document chunk storage
+          order_inserts: true
+          order_updates: true
+        connection:
+          provider_disables_autocommit: true
+          # Performance: Disables autocommit at connection level for JPA transactions
+        cache:
+          use_second_level_cache: false
+          # Disabled: We use Caffeine at application level, not Hibernate L2 cache
+    show-sql: false
+
+  # ===========================================================================
+  # FLYWAY - Database Migration
+  # Why Flyway over Liquibase:
+  #   - SQL-first approach is more transparent
+  #   - Easier to review in code reviews
+  #   - Better PostgreSQL-specific feature support
+  # ===========================================================================
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    out-of-order: false
+    # out-of-order=false: Enforces sequential migration order.
+    # Prevents developers from applying migrations out of sequence.
+
+  # ===========================================================================
+  # FILE UPLOAD
+  # Why these limits:
+  #   - max-file-size: 50MB covers most enterprise documents
+  #   - max-request-size: Slightly larger to accommodate multipart form metadata
+  # ===========================================================================
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 50MB
+      max-request-size: 55MB
+      file-size-threshold: 2KB
+      # file-size-threshold: Files smaller than 2KB stay in memory.
+      # Larger files are written to temp disk to prevent OOM.
+
+  # ===========================================================================
+  # JACKSON - JSON Serialization
+  # Why these settings:
+  #   - WRITE_DATES_AS_TIMESTAMPS=false: ISO-8601 strings are more readable
+  #     and interoperable than epoch timestamps
+  #   - FAIL_ON_UNKNOWN_PROPERTIES=false: API consumers can add fields
+  #     without breaking the server (forward compatibility)
+  #   - NON_NULL serialization: Cleaner API responses without null fields
+  # ===========================================================================
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+      indent-output: false
+    deserialization:
+      fail-on-unknown-properties: false
+    default-property-inclusion: non_null
+    time-zone: UTC
+
+  # ===========================================================================
+  # CACHE - Caffeine
+  # Cache names correspond to @Cacheable("cacheName") annotations.
+  # Spec format: initialCapacity, maximumSize, expireAfterWrite
+  # ===========================================================================
+  cache:
+    type: caffeine
+    cache-names:
+      - documents
+      - users
+      - embeddings
+      - analytics
+    caffeine:
+      spec: maximumSize=1000,expireAfterWrite=30m
+
+# =============================================================================
+# SERVER CONFIGURATION
+# =============================================================================
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /api
+    # All endpoints prefixed with /api for clean reverse proxy configuration
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/plain
+    min-response-size: 1024
+    # Compress responses > 1KB to reduce bandwidth
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+    # Security: Never expose internal error details to clients
+  http2:
+    enabled: true
+    # HTTP/2 for better performance with multiplexing
+
+# =============================================================================
+# SPRING AI CONFIGURATION
+# =============================================================================
+spring:
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      chat:
+        options:
+          model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+          temperature: 0.1
+          # Low temperature (0.1): More deterministic, factual responses.
+          # Higher temperature = more creative but less accurate for RAG.
+          max-tokens: 2048
+      embedding:
+        options:
+          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        # HNSW (Hierarchical Navigable Small World):
+        # - Better query performance than IVFFlat for most use cases
+        # - Approximate nearest neighbor with high recall
+        # - Trade-off: More memory usage, slower index build time
+        distance-type: COSINE_DISTANCE
+        # COSINE_DISTANCE: Best for text embeddings.
+        # Measures angle between vectors, not magnitude.
+        # More robust to document length variations than L2.
+        dimensions: 1536
+        # 1536: Dimensions for text-embedding-3-small
+        # Change to 768 for nomic-embed-text or bge-small
+        initialize-schema: false
+        # false: Flyway manages schema, not Spring AI
+
+# =============================================================================
+# ACTUATOR - Production Monitoring
+# Why selective exposure:
+#   Exposing all actuator endpoints is a security risk.
+#   Only expose what monitoring systems need.
+# =============================================================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,loggers
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      # Only show detailed health info to authenticated admin users
+      probes:
+        enabled: true
+        # Kubernetes liveness/readiness probes
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
+      environment: ${spring.profiles.active}
+  info:
+    env:
+      enabled: true
+    git:
+      mode: full
+
+# =============================================================================
+# LOGGING - Base Configuration
+# Full logging config in logback-spring.xml
+# This section sets base levels; logback-spring.xml handles formatting/appenders
+# =============================================================================
+logging:
+  level:
+    root: INFO
+    com.enterprise.knowledge: INFO
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN
+    org.hibernate.type.descriptor.sql: WARN
+  pattern:
+    correlation-id: "%X{correlationId}"
+
+# =============================================================================
+# APPLICATION-SPECIFIC PROPERTIES
+# Custom properties bound via @ConfigurationProperties
+# =============================================================================
+app:
+  # JWT Configuration
+  security:
+    jwt:
+      secret: ${JWT_SECRET:ThisIsASecretKeyThatShouldBeAtLeast256BitsLongForHS256Algorithm!}
+      access-token-expiration: ${JWT_ACCESS_EXPIRATION:900000}
+      # 900000ms = 15 minutes: Short-lived access tokens reduce exposure window
+      refresh-token-expiration: ${JWT_REFRESH_EXPIRATION:604800000}
+      # 604800000ms = 7 days: Refresh tokens allow seamless re-authentication
+      token-prefix: "Bearer "
+      header-name: "Authorization"
+
+  # File Storage Configuration
+  storage:
+    upload-dir: ${UPLOAD_DIR:./uploads}
+    allowed-extensions:
+      - pdf
+      - docx
+      - doc
+      - txt
+      - md
+      - xlsx
+      - xls
+      - pptx
+      - ppt
+    max-file-size-bytes: 52428800
+    # 52428800 bytes = 50MB
+
+  # Document Processing Configuration
+  document:
+    chunk-size: 1000
+    # 1000 tokens per chunk: Balance between context and precision
+    # Larger chunks = more context but less precise retrieval
+    # Smaller chunks = more precise but may lose context
+    chunk-overlap: 200
+    # 200 token overlap: Prevents losing context at chunk boundaries
+    max-chunks-per-document: 500
+    processing-thread-pool-size: 4
+
+  # RAG (Retrieval Augmented Generation) Configuration
+  rag:
+    top-k: 5
+    # Retrieve top 5 most similar chunks for context
+    similarity-threshold: 0.7
+    # Only use chunks with >70% similarity score
+    max-context-tokens: 4000
+
+  # Rate Limiting
+  rate-limit:
+    enabled: true
+    requests-per-minute: 60
+    chat-requests-per-minute: 20
+    upload-requests-per-hour: 10
+
+  # CORS Configuration
+  cors:
+    allowed-origins:
+      - ${FRONTEND_URL:http://localhost:3000}
+    allowed-methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+      - OPTIONS
+    allowed-headers:
+      - "*"
+    allow-credentials: true
+    max-age: 3600

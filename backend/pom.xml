@@ -1,0 +1,637 @@
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- ================================================================
+         PARENT: Spring Boot BOM manages all dependency versions.
+         Using 3.5.x for Java 21 virtual threads, improved observability,
+         and latest Spring AI compatibility.
+    ================================================================ -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.0</version>
+        <relativePath/>
+    </parent>
+
+    <!-- ================================================================
+         PROJECT COORDINATES
+    ================================================================ -->
+    <groupId>com.enterprise</groupId>
+    <artifactId>knowledge-assistant</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>jar</packaging>
+    <name>Enterprise Knowledge Assistant</name>
+    <description>
+        Production-grade AI-powered enterprise knowledge management system
+        with document ingestion, semantic search, and RAG-based Q&amp;A.
+    </description>
+
+    <!-- ================================================================
+         PROPERTIES: Centralized version management.
+         Never hardcode versions in dependency blocks.
+    ================================================================ -->
+    <properties>
+        <!-- Java -->
+        <java.version>21</java.version>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+        <!-- Spring AI - Separate BOM needed as it's not in Spring Boot parent -->
+        <spring-ai.version>1.0.0</spring-ai.version>
+
+        <!-- Lombok - Annotation processor for boilerplate elimination -->
+        <lombok.version>1.18.36</lombok.version>
+
+        <!-- MapStruct - Compile-time type-safe bean mapping -->
+        <mapstruct.version>1.6.3</mapstruct.version>
+
+        <!-- Lombok MapStruct Binding - Required when using both together -->
+        <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
+
+        <!-- Database -->
+        <postgresql.version>42.7.4</postgresql.version>
+        <flyway.version>10.20.1</flyway.version>
+
+        <!-- Security -->
+        <jjwt.version>0.12.6</jjwt.version>
+
+        <!-- Document Parsing -->
+        <apache-poi.version>5.3.0</apache-poi.version>
+        <pdfbox.version>3.0.3</pdfbox.version>
+        <commonmark.version>0.24.0</commonmark.version>
+
+        <!-- Testing -->
+        <testcontainers.version>1.20.4</testcontainers.version>
+        <archunit.version>1.3.0</archunit.version>
+
+        <!-- Observability -->
+        <micrometer.version>1.14.2</micrometer.version>
+
+        <!-- Plugin versions -->
+        <maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
+        <maven-surefire-plugin.version>3.5.2</maven-surefire-plugin.version>
+        <maven-failsafe-plugin.version>3.5.2</maven-failsafe-plugin.version>
+    </properties>
+
+    <!-- ================================================================
+         DEPENDENCY MANAGEMENT: Import BOMs for version alignment.
+         This prevents version conflicts across transitive dependencies.
+    ================================================================ -->
+    <dependencyManagement>
+        <dependencies>
+            <!-- Spring AI BOM: Manages all spring-ai-* artifact versions -->
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!-- TestContainers BOM: Manages all testcontainers-* versions -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+
+        <!-- ============================================================
+             SPRING BOOT CORE
+        ============================================================ -->
+
+        <!--
+            spring-boot-starter-web:
+            Includes Spring MVC, Tomcat, Jackson.
+            Jackson handles JSON serialization/deserialization for REST APIs.
+            Tomcat is the embedded servlet container.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!--
+            spring-boot-starter-validation:
+            Bean Validation (JSR-380) via Hibernate Validator.
+            Used for @Valid, @NotNull, @Size, @Email annotations on DTOs.
+            Critical for input validation at the controller layer.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!--
+            spring-boot-starter-data-jpa:
+            Includes Hibernate ORM, Spring Data JPA, HikariCP connection pool.
+            HikariCP is the fastest JDBC connection pool available.
+            Spring Data JPA reduces boilerplate for database operations.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!--
+            spring-boot-starter-security:
+            Provides authentication, authorization, CSRF protection.
+            We'll configure JWT-based stateless authentication on top of this.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!--
+            spring-boot-starter-cache:
+            Abstraction layer for caching.
+            Allows switching between Caffeine, Redis, etc. without code changes.
+            Used for caching embeddings and frequently accessed documents.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+
+        <!--
+            spring-boot-starter-actuator:
+            Exposes health, metrics, info endpoints.
+            Essential for production monitoring and Kubernetes health probes.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!--
+            spring-boot-starter-aop:
+            Aspect-Oriented Programming support.
+            Used for audit logging, rate limiting, and performance monitoring
+            via cross-cutting concerns without polluting business logic.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             SPRING AI
+        ============================================================ -->
+
+        <!--
+            spring-ai-openai-spring-boot-starter:
+            Auto-configures OpenAI chat client and embedding client.
+            Provides ChatClient, EmbeddingClient beans out of the box.
+            Abstracts the OpenAI HTTP API with retry and error handling.
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-openai-spring-boot-starter</artifactId>
+        </dependency>
+
+        <!--
+            spring-ai-pgvector-store-spring-boot-starter:
+            Auto-configures PgVectorStore bean.
+            Provides vector similarity search using pgvector extension.
+            Handles embedding storage and cosine/L2 similarity queries.
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-pgvector-store-spring-boot-starter</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             DATABASE
+        ============================================================ -->
+
+        <!--
+            postgresql:
+            JDBC driver for PostgreSQL.
+            Runtime scope because it's only needed at runtime, not compile time.
+        -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>${postgresql.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+            flyway-core:
+            Database schema version control and migration tool.
+            Ensures database schema is always in sync with application code.
+            Critical for zero-downtime deployments in production.
+        -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>${flyway.version}</version>
+        </dependency>
+
+        <!--
+            flyway-database-postgresql:
+            PostgreSQL-specific Flyway support module.
+            Required separately from flyway-core since Flyway 10.x
+            split database-specific code into separate modules.
+        -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <version>${flyway.version}</version>
+        </dependency>
+
+        <!-- ============================================================
+             SECURITY - JWT
+        ============================================================ -->
+
+        <!--
+            jjwt-api:
+            JJWT API module - compile-time dependency.
+            Provides the interfaces and builder APIs for JWT creation/parsing.
+            We use 0.12.x which has a cleaner API than older versions.
+        -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>${jjwt.version}</version>
+        </dependency>
+
+        <!--
+            jjwt-impl:
+            JJWT implementation - runtime only.
+            Separated from API to allow implementation swapping.
+            Never import implementation classes directly in your code.
+        -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+            jjwt-jackson:
+            JJWT Jackson integration for JSON processing of JWT claims.
+            Runtime scope as it's auto-discovered by JJWT.
+        -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ============================================================
+             DOCUMENT PROCESSING
+        ============================================================ -->
+
+        <!--
+            pdfbox:
+            Apache PDFBox for PDF text extraction.
+            Industry standard for PDF processing in Java.
+            Handles encrypted PDFs, form fields, and complex layouts.
+        -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
+        </dependency>
+
+        <!--
+            poi-ooxml:
+            Apache POI for Microsoft Office formats (DOCX, XLSX, PPTX).
+            OOXML variant handles the modern XML-based Office formats.
+            poi-ooxml includes poi-core transitively.
+        -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${apache-poi.version}</version>
+        </dependency>
+
+        <!--
+            commonmark:
+            CommonMark Markdown parser.
+            Lightweight and spec-compliant Markdown processing.
+            Used to extract plain text from Markdown documents.
+        -->
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark</artifactId>
+            <version>${commonmark.version}</version>
+        </dependency>
+
+        <!-- ============================================================
+             API DOCUMENTATION
+        ============================================================ -->
+
+        <!--
+            springdoc-openapi-starter-webmvc-ui:
+            Auto-generates OpenAPI 3.0 documentation from Spring MVC annotations.
+            Provides Swagger UI at /swagger-ui.html.
+            Integrates with Spring Security for authenticated endpoints.
+            Replaces springfox which is no longer maintained.
+        -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>2.7.0</version>
+        </dependency>
+
+        <!-- ============================================================
+             CODE GENERATION & UTILITIES
+        ============================================================ -->
+
+        <!--
+            lombok:
+            Compile-time annotation processor that generates boilerplate code.
+            Generates getters, setters, constructors, builders, equals/hashCode.
+            Provided scope: only needed during compilation, not at runtime.
+        -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!--
+            mapstruct:
+            Compile-time bean mapper code generator.
+            Generates type-safe mapping code between domain models and DTOs.
+            Zero reflection = better performance than ModelMapper/Dozer.
+            Provided scope: generates code at compile time only.
+        -->
+        <dependency>
+            <groupId>org.mapstruct</groupId>
+            <artifactId>mapstruct</artifactId>
+            <version>${mapstruct.version}</version>
+        </dependency>
+
+        <!--
+            mapstruct-processor:
+            Annotation processor for MapStruct code generation.
+            Must be in provided scope to run during compilation.
+        -->
+        <dependency>
+            <groupId>org.mapstruct</groupId>
+            <artifactId>mapstruct-processor</artifactId>
+            <version>${mapstruct.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- ============================================================
+             OBSERVABILITY
+        ============================================================ -->
+
+        <!--
+            micrometer-registry-prometheus:
+            Exposes metrics in Prometheus format at /actuator/prometheus.
+            Enables integration with Grafana dashboards.
+            Essential for production monitoring.
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             CACHING
+        ============================================================ -->
+
+        <!--
+            caffeine:
+            High-performance in-memory caching library.
+            Near-optimal hit rate using W-TinyLFU eviction policy.
+            Used for caching embeddings, document metadata, user sessions.
+        -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
+        <!-- ============================================================
+             TESTING
+        ============================================================ -->
+
+        <!--
+            spring-boot-starter-test:
+            Includes JUnit 5, Mockito, AssertJ, MockMvc, Spring Test.
+            Test scope: not included in production build.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+            spring-security-test:
+            Provides @WithMockUser, SecurityMockMvcRequestPostProcessors.
+            Essential for testing secured endpoints without full auth flow.
+        -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+            testcontainers (junit-jupiter):
+            JUnit 5 integration for TestContainers.
+            Manages container lifecycle with @Testcontainers annotation.
+        -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+            testcontainers postgresql:
+            Spins up a real PostgreSQL container for integration tests.
+            Ensures tests run against the same database version as production.
+        -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+            archunit-junit5:
+            Architecture testing library.
+            Enforces architectural rules (e.g., "controllers must not access repositories directly").
+            Prevents architectural drift over time.
+        -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>${archunit.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <!-- ================================================================
+         BUILD CONFIGURATION
+    ================================================================ -->
+    <build>
+        <plugins>
+
+            <!--
+                spring-boot-maven-plugin:
+                Creates executable fat JAR with all dependencies.
+                Enables 'mvn spring-boot:run' for local development.
+                Excludes Lombok from the final JAR (it's compile-time only).
+            -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                    <!-- Enable virtual threads for Spring Boot 3.2+ -->
+                    <jvmArguments>--enable-preview</jvmArguments>
+                </configuration>
+            </plugin>
+
+            <!--
+                maven-compiler-plugin:
+                Configured for Java 21 with annotation processors.
+                CRITICAL: Lombok must come BEFORE MapStruct in annotationProcessorPaths.
+                Reason: MapStruct reads Lombok-generated methods (getters/setters).
+                If MapStruct runs first, it won't see Lombok-generated code.
+                lombok-mapstruct-binding ensures correct ordering.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>${maven-compiler-plugin.version}</version>
+                <configuration>
+                    <source>${java.version}</source>
+                    <target>${java.version}</target>
+                    <release>${java.version}</release>
+                    <compilerArgs>
+                        <arg>-parameters</arg>
+                        <!-- Preserves parameter names for Spring MVC binding -->
+                    </compilerArgs>
+                    <annotationProcessorPaths>
+                        <!-- ORDER MATTERS: Lombok must be first -->
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok-mapstruct-binding</artifactId>
+                            <version>${lombok-mapstruct-binding.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.mapstruct</groupId>
+                            <artifactId>mapstruct-processor</artifactId>
+                            <version>${mapstruct.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                    <compilerArguments>
+                        <mapstruct.defaultComponentModel>spring</mapstruct.defaultComponentModel>
+                        <!-- Makes MapStruct generate Spring @Component mappers automatically -->
+                    </compilerArguments>
+                </configuration>
+            </plugin>
+
+            <!--
+                maven-surefire-plugin:
+                Runs unit tests (classes matching *Test, *Tests, *TestCase).
+                Configured for JUnit 5 platform.
+                Excludes integration tests from unit test phase.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${maven-surefire-plugin.version}</version>
+                <configuration>
+                    <excludes>
+                        <exclude>**/*IntegrationTest.java</exclude>
+                        <exclude>**/*IT.java</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+
+            <!--
+                maven-failsafe-plugin:
+                Runs integration tests (classes matching *IT, *IntegrationTest).
+                Separated from unit tests so build can fail fast on unit test failures
+                before spending time on slower integration tests.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>${maven-failsafe-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+        </plugins>
+    </build>
+
+    <!-- ================================================================
+         REPOSITORIES: Spring AI milestone/snapshot repos
+    ================================================================ -->
+    <repositories>
+        <repository>
+            <id>spring-milestones</id>
+            <name>Spring Milestones</name>
+            <url>https://repo.spring.io/milestone</url>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+        <repository>
+            <id>spring-snapshots</id>
+            <name>Spring Snapshots</name>
+            <url>https://repo.spring.io/snapshot</url>
+            <releases>
+                <enabled>false</enabled>
+            </releases>
+        </repository>
+    </repositories>
+
+    <pluginRepositories>
+        <pluginRepository>
+            <id>spring-milestones</id>
+            <name>Spring Milestones</name>
+            <url>https://repo.spring.io/milestone</url>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </pluginRepository>
+    </pluginRepositories>
+
+</project>
+```

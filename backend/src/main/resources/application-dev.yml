@@ -1,0 +1,67 @@
+
+# =============================================================================
+# DEVELOPMENT PROFILE CONFIGURATION
+# Overrides base application.yml for local development
+# =============================================================================
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/knowledge_assistant_db
+    username: ${DB_USERNAME:knowledge_user}
+    password: ${DB_PASSWORD:knowledge_pass}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: KnowledgeAssistant-HikariPool-Dev
+      minimum-idle: 2
+      maximum-pool-size: 10
+      idle-timeout: 300000
+      connection-timeout: 20000
+      max-lifetime: 1200000
+      # max-lifetime: Connections recycled after 20 minutes.
+      # Must be less than PostgreSQL's idle connection timeout.
+      connection-test-query: SELECT 1
+      data-source-properties:
+        cachePrepStmts: true
+        prepStmtCacheSize: 250
+        prepStmtCacheSqlLimit: 2048
+        # PreparedStatement caching: Significant performance improvement
+        # for repeated queries (JPA generates the same SQL repeatedly)
+
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        use_sql_comments: true
+
+  # Dev: Show full error details for debugging
+  devtools:
+    restart:
+      enabled: true
+    livereload:
+      enabled: true
+
+# Development: More verbose logging
+logging:
+  level:
+    com.enterprise.knowledge: DEBUG
+    org.springframework.security: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.springframework.ai: DEBUG
+
+# Development: Relaxed actuator exposure
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*"
+  endpoint:
+    health:
+      show-details: always
+
+server:
+  error:
+    include-message: always
+    include-binding-errors: always
+    include-stacktrace: on-param

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    LOGBACK SPRING CONFIGURATION
+    
+    Why logback-spring.xml over logback.xml:
+    - Spring Boot processes logback-SPRING.xml before logback.xml
+    - Enables Spring profile-based configuration with <springProfile>
+    - Enables Spring property access with <springProperty>
+    
+    Architecture:
+    - Console appender: Human-readable for development
+    - File appender: JSON structured logs for production (log aggregation)
+    - Async appender: Non-blocking logging to prevent I/O from slowing requests
+-->
+<configuration scan="true" scanPeriod="30 seconds">
+
+    <!-- ================================================================
+         SPRING PROPERTIES
+         Import Spring Boot properties into Logback context
+    ================================================================ -->
+    <springProperty scope="context" name="APP_NAME"
+                    source="spring.application.name"
+                    defaultValue="knowledge-assistant"/>
+    <springProperty scope="context" name="APP_VERSION"
+                    source="spring.application.version"
+                    defaultValue="1.0.0"/>
+    <springProperty scope="context" name="LOG_PATH"
+                    source="logging.file.path"
+                    defaultValue="./logs"/>
+
+    <!-- ================================================================
+         PROPERTIES
+    ================================================================ -->
+    <property name="LOG_FILE" value="${LOG_PATH}/${APP_NAME}"/>
+    <property name="MAX_FILE_SIZE" value="100MB"/>
+    <property name="MAX_HISTORY" value="30"/>
+    <property name="TOTAL_SIZE_CAP" value="3GB"/>
+
+    <!-- ================================================================
+         CONSOLE APPENDER - Development
+         Pattern includes:
+         - Timestamp with milliseconds
+         - Log level (color-coded)
+         - Thread name
+         - Correlation ID (MDC)
+         - Logger name (abbreviated)
+         - Message
+    ================================================================ -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+            <pattern>
+                %clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr(%5p){highlight} %clr(${PID:- }){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr([%X{correlationId:-no-correlation-id}]){yellow} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx
+            </pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- ================================================================
+         FILE APPENDER - Rolling file with size and time-based rotation
+    ================================================================ -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_FILE}.log</file>
+        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{correlationId:-}] %-5level %logger{36} - %msg%n</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_FILE}-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+            <!-- Compress rotated files to save disk space -->
+        </rollingPolicy>
+    </appender>
+
+    <!-- ================================================================
+         JSON FILE APPENDER - Structured logging for production
+         Why JSON logs:
+         - Machine-parseable by ELK Stack, Splunk, Datadog
+         - Consistent field names for log aggregation queries
+         - Includes all MDC fields automatically
+    ================================================================ -->
+    <appender name="JSON_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_FILE}-json.log</file>
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <includeMdcKeyName>correlationId</includeMdcKeyName>
+            <includeMdcKeyName>userId</includeMdcKeyName>
+            <includeMdcKeyName>requestPath</includeMdcKeyName>
+            <customFields>{"application":"${APP_NAME}","version":"${APP_VERSION}"}</customFields>
+            <fieldNames>
+                <timestamp>timestamp</timestamp>
+                <message>message</message>
+                <logger>logger</logger>
+                <thread>thread</thread>
+                <levelValue>[ignore]</levelValue>
+            </fieldNames>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_FILE}-json-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <!-- ================================================================
+         ASYNC APPENDERS
+         Why async logging:
+         - Logging I/O is moved off the request thread
+         - Request threads never block waiting for log writes
+         - Critical for high-throughput REST APIs
+         
+         queueSize=512: Buffer for async log events
+         discardingThreshold=0: Never discard log events (even TRACE)
+         includeCallerData=false: Skip expensive stack trace resolution
+    ================================================================ -->
+    <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>512</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <includeCallerData>false</includeCallerData>
+        <neverBlock>false</neverBlock>
+        <appender-ref ref="FILE"/>
+    </appender>
+
+    <appender name="ASYNC_JSON" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>512</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="JSON_FILE"/>
+    </appender>
+
+    <!-- ================================================================
+         LOGGER CONFIGURATIONS
+    ================================================================ -->
+
+    <!-- Application logger: DEBUG in dev, INFO in prod -->
+    <logger name="com.enterprise.knowledge" level="DEBUG" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ASYNC_FILE"/>
+    </logger>
+
+    <!-- Security events: Always log at INFO for audit trail -->
+    <logger name="com.enterprise.knowledge.infrastructure.security" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ASYNC_FILE"/>
+    </logger>
+
+    <!-- Hibernate: Reduce noise in production -->
+    <logger name="org.hibernate" level="WARN"/>
+    <logger name="org.hibernate.SQL" level="WARN"/>
+    <logger name="org.hibernate.type.descriptor.sql" level="WARN"/>
+
+    <!-- Spring Security: WARN in production (too verbose at INFO) -->
+    <logger name="org.springframework.security" level="WARN"/>
+
+    <!-- Spring AI: INFO for LLM call tracking -->
+    <logger name="org.springframework.ai" level="INFO"/>
+
+    <!-- HikariCP: WARN (only connection pool issues) -->
+    <logger name="com.zaxxer.hikari" level="WARN"/>
+
+    <!-- Flyway: INFO to track migrations -->
+    <logger name="org.flywaydb" level="INFO"/>
+
+    <!-- ================================================================
+         PROFILE-BASED ROOT LOGGER CONFIGURATION
+    ================================================================ -->
+    <springProfile name="dev">
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_FILE"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="prod">
+        <root level="WARN">
+            <appender-ref ref="ASYNC_FILE"/>
+            <appender-ref ref="ASYNC_JSON"/>
+            <!-- No console appender in production: logs go to files only -->
+        </root>
+    </springProfile>
+
+    <springProfile name="test">
+        <root level="WARN">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+
+</configuration>

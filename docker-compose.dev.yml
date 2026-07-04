@@ -1,0 +1,38 @@
+# =============================================================================
+# DOCKER COMPOSE - Development Override
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+# =============================================================================
+
+version: '3.9'
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: knowledge_assistant_db
+      POSTGRES_USER: knowledge_user
+      POSTGRES_PASSWORD: knowledge_pass
+
+  backend:
+    build:
+      context: ./backend
+      target: development
+      # Multi-stage build: Use development stage with hot reload
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: knowledge_assistant_db
+      DB_USERNAME: knowledge_user
+      DB_PASSWORD: knowledge_pass
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-sk-placeholder}
+      JWT_SECRET: DevSecretKeyThatIsAtLeast256BitsLongForDevelopmentOnly!
+    volumes:
+      - ./backend/src:/app/src
+      # Mount source for hot reload in development
+      - ./backend/target:/app/target
+    ports:
+      - "8080:8080"
+      - "5005:5005"
+      # 5005: Remote debugging port

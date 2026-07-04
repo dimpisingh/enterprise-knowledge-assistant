@@ -1,0 +1,43 @@
+
+# =============================================================================
+# TEST PROFILE CONFIGURATION
+# Used by integration tests with TestContainers
+# =============================================================================
+
+spring:
+  datasource:
+    # TestContainers will override this URL dynamically
+    url: jdbc:tc:postgresql:16:///knowledge_assistant_test?TC_INITSCRIPT=db/init/01-init-pgvector.sql
+    username: test
+    password: test
+    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+
+  flyway:
+    enabled: true
+    clean-on-validation-error: true
+    # Test only: Allows clean slate for each test run
+
+  jpa:
+    show-sql: false
+    hibernate:
+      ddl-auto: validate
+
+  ai:
+    openai:
+      api-key: test-key
+      # Tests use mocked AI clients, not real OpenAI
+
+logging:
+  level:
+    root: WARN
+    com.enterprise.knowledge: DEBUG
+
+app:
+  security:
+    jwt:
+      secret: TestSecretKeyThatIsAtLeast256BitsLongForTestingPurposesOnly!
+      access-token-expiration: 3600000
+      refresh-token-expiration: 86400000
+  rate-limit:
+    enabled: false
+    # Disable rate limiting in tests to avoid test flakiness
